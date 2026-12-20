@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Rustfall</title>
+<!-- A HOME SCREEN APP: opened in Safari from its own web address and added to the Home Screen (Share, Add to Home Screen),
+     the game opens like an app - the whole screen, no browser bars - and, once opened, plays with no network too. -->
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Rustfall">
+<meta name="application-name" content="Rustfall">
+<meta name="theme-color" content="#070a12">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<style>
+/* Plan: one dark world, the game's own. The picture fills the screen; a small bar of controls sits over its
+   lower edge and fades away while you watch. Single theme by choice. */
+:root {
+  --space: #070a12;        /* behind everything */
+  --panel: rgba(9, 16, 28, 0.86);
+  --line: #2b4a66;
+  --ink: #e9f3ff;
+  --dim: #8fa6bd;
+  --lamp: #ffb347;         /* the game's amber, for the one thing switched on */
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  color-scheme: dark;
+}
+#safe { position: fixed; left: 0; top: 0; width: 0; height: 0; visibility: hidden; pointer-events: none;
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); }
+html, body { height: 100%; margin: 0; background: var(--space); color: var(--ink); font-family: var(--mono); overflow: hidden;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+#stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; background: var(--space); touch-action: none; }
+#screen { position: absolute; display: block; background: #0b1020; }
+#note { position: absolute; left: 0; right: 0; top: 38%; text-align: center; font-size: 15px; letter-spacing: 0.08em; color: var(--dim); padding: 0 16px; line-height: 1.5; }
+#note b { display: block; color: var(--ink); font-size: 22px; letter-spacing: 0.2em; margin-bottom: 6px; }
+</style>
+<div id="safe"></div>
+<div id="stage">
+  <canvas id="screen" width="640" height="296" aria-label="Rustfall: the game"></canvas>
+  <div id="note"><b>RUSTFALL</b>Loading the game&hellip;</div>
+
+  <style>
+  /* The controls for a finger, shown while somebody plays on a touch screen: a pad to steer on by dragging (the ship
+     goes as far as the thumb slides, the same way; the ring under the thumb) on the left, and round buttons under the
+     right thumb. (Once it was a stick: four keys, on or off.) They are
+     see-through: the game shows under them. */
+  #touch { position: absolute; left: 0; top: 0; right: 0; bottom: 0; display: none; pointer-events: none; }
+  #touch.on { display: block; }
+  #pad { position: absolute; pointer-events: auto; touch-action: none; }
+  #ring, #knob { position: absolute; border-radius: 50%; pointer-events: none; box-sizing: border-box; }
+  #ring { width: 112px; height: 112px; margin: -56px 0 0 -56px; border: 2px solid rgba(233, 243, 255, 0.28); background: rgba(9, 16, 28, 0.18); }
+  #knob { display: none; }
+  #ring { width: 64px; height: 64px; margin: -32px 0 0 -32px; }
+  .tb { position: absolute; pointer-events: auto; touch-action: none; border-radius: 50%; box-sizing: border-box; display: flex; align-items: center; justify-content: center;
+    font: 700 12px/1 var(--mono); letter-spacing: 0.06em; color: rgba(233, 243, 255, 0.92); background: rgba(9, 16, 28, 0.32); border: 2px solid rgba(233, 243, 255, 0.5);
+    -webkit-tap-highlight-color: transparent; padding: 0; }
+  .tb.down { background: rgba(255, 179, 71, 0.45); border-color: var(--lamp); }
+  #tBomb, #tLaser { width: 84px; height: 84px; margin: -42px 0 0 -42px; }
+  #tBig, #tEject { width: 54px; height: 54px; margin: -27px 0 0 -27px; font-size: 11px; }
+  #tPause { width: 44px; height: 44px; margin: -22px 0 0 -22px; font-size: 13px; letter-spacing: 0; }
+  #tBig, #tEject { display: none; }
+  #tBig.on, #tEject.on { display: flex; }
+  </style>
+  <div id="touch" aria-label="Touch controls">
+    <div id="pad"></div>
+    <div id="ring"></div><div id="knob"></div>
+    <button class="tb" id="tLaser" type="button">LASER</button>
+    <button class="tb" id="tBomb" type="button">BOMB</button>
+    <button class="tb" id="tBig" type="button" aria-label="Super bomb">BIG</button>
+    <button class="tb" id="tEject" type="button" aria-label="Eject">OUT</button>
+    <button class="tb" id="tPause" type="button" aria-label="Pause">II</button>
+  </div>
+
+  <style>
+  #bar { position: absolute; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; align-items: stretch; padding: 6px; box-sizing: border-box; background: var(--panel); border: 1px solid var(--line);
+    border-radius: 10px; transition: opacity 0.35s; }
+  #bar.away { opacity: 0; pointer-events: none; }
+  #bar.gone { display: none; }
+  #bar button { font: 600 12px/1 var(--mono); letter-spacing: 0.08em; color: var(--ink); background: transparent; border: 1px solid var(--line);
+    border-radius: 7px; min-width: 44px; min-height: 40px; padding: 0 10px; white-space: nowrap; }
+  #bar button:active { background: rgba(255, 255, 255, 0.12); }
+  #bar button:focus-visible { outline: 2px solid var(--lamp); outline-offset: 1px; }
+  #bar button.on { color: var(--lamp); border-color: var(--lamp); }
+  #bar button.go { color: #0b1020; background: var(--lamp); border-color: var(--lamp); }
+  #bar .off { display: none; }
+  #bar .end { opacity: 0.3; }
+  #level { display: flex; align-items: center; justify-content: center; min-width: 96px; font: 600 12px/1 var(--mono); letter-spacing: 0.08em;
+    color: var(--dim); font-variant-numeric: tabular-nums; }
+  #keys { flex-basis: 100%; text-align: center; font: 500 11px/1.5 var(--mono); letter-spacing: 0.04em; color: var(--dim); }
+  </style>
+  <div id="bar" role="toolbar" aria-label="Game controls">
+    <button id="up" type="button" aria-label="Menu up">&#9650;</button>
+    <button id="down" type="button" aria-label="Menu down">&#9660;</button>
+    <button id="prev" class="end" type="button" aria-label="Previous level">&#9664; LEVEL</button>
+    <div id="level">LEVEL A1</div>
+    <button id="next" type="button" aria-label="Next level">LEVEL &#9654;</button>
+    <button id="cont" type="button" class="go off">CONTINUE</button>
+    <button id="ok" type="button" class="go">START</button>
+    <button id="pause" type="button">PAUSE</button>
+    <button id="speed" type="button" aria-label="Demo speed">SPEED X1</button>
+    <button id="menu" type="button">MENU</button>
+    <button id="sound" type="button">SOUND OFF</button>
+    <button id="turn" type="button">TURN</button>
+    <div id="keys">ARROWS MOVE &middot; SPACE BOMB &middot; F LASER &middot; P PAUSE &middot; M SOUND</div>
+  </div>
+</div>
+
+<script src="rustfall-wasm.js"></script>
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var stage = $('stage'), canvas = $('screen'), bar = $('bar'), note = $('note'), levelBox = $('level'), touchBox = $('touch');
+  var ctx = canvas.getContext('2d', { alpha: false });
+  var x = null, mem = null;                // the game's exports and its memory
+  var paused = false, soundOn = false, sideways = true, level = 1, levelName = 'A1';
+  var budget = 800000;                     // pixels drawn a frame; lowered if this device is slow, raised if it has time to spare
+  var cost = 0, costN = 0, last = 0, image = null, imagePtr = 0, barTimer = 0, layoutW = 0, layoutH = 0, upright = false, turned = false;
+  var audio = null;
+  var speed = 1;                             // the demo's speed: X1 (as the game is played) to X5
+  // What the game is doing, as rf_frame says it: 0 the menu, 1 a level in play, 2 paused, 3 the ship going down,
+  // 4 lost, 5 level clear, 6 won; demo: the autopilot is flying, nobody plays.
+  var state = 0, demo = false, brief = false, practice = false, shownKey = '';   // brief: a chapter's story is on the screen and waits for GO
+  var fingers = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;   // a touch screen: the stick and the buttons are shown while somebody plays
+  // The keys, as the game takes them (web/main_web.cpp): held now, and pressed since the last picture.
+  var LEFT = 1, RIGHT = 2, UP = 4, DOWN = 8, BOMB = 16, LASER = 32;
+  var P_ENTER = 1, P_PAUSE = 2, P_MENU = 4, P_UP = 8, P_DOWN = 16, P_LEFT = 32, P_RIGHT = 64, P_BIG = 128, P_EJECT = 256;
+  var keyHeld = 0, touchHeld = 0, pressed = 0, stickId = null, stick = { ox: 0, oy: 0, x: 0, y: 0 };
+  var geo = { W: 0, H: 0, left: 0, top: 0, cw: 0, ch: 0 };
+  // The edges of the screen kept clear (the notch, the rounded corners, the home bar), in the stage's own frame: the
+  // page has the whole screen (viewport-fit=cover), so the picture and the buttons keep inside these.
+  var safe = { l: 0, r: 0, t: 0, b: 0 };
+  function readSafe() {
+    var e = document.getElementById('safe'), cs = e ? getComputedStyle(e) : null;
+    var t = cs ? parseFloat(cs.paddingTop) || 0 : 0, r = cs ? parseFloat(cs.paddingRight) || 0 : 0, b = cs ? parseFloat(cs.paddingBottom) || 0 : 0, l = cs ? parseFloat(cs.paddingLeft) || 0 : 0;
+    safe = turned ? { l: t, r: b, t: l, b: r } : { l: l, r: r, t: t, b: b };   // (turned a quarter: the screen's top is the stage's left)
+  }
+
+  function keep(key, value) { try { if (value === undefined) return localStorage.getItem(key); localStorage.setItem(key, value); } catch (e) { return null; } }
+
+  // The picture is always 16:9. A phone held upright: turned a quarter (hold the phone sideways),
+  // or, with TURN off, a strip across the top with the controls under it. The bar lies over the picture's lower
+  // edge, or under the strip.
+  function layout() {
+    var vw = window.innerWidth, vh = window.innerHeight, tall = vh > vw;
+    turned = tall && sideways;
+    var W = turned ? vh : vw, H = turned ? vw : vh;
+    stage.style.width = W + 'px'; stage.style.height = H + 'px';
+    stage.style.transform = turned ? 'translate(' + vw + 'px,0) rotate(90deg)' : 'none';
+    upright = tall && !turned;
+    readSafe();
+    var aw = W - safe.l - safe.r;                                                // (the width clear of the notch and the corners)
+    var ch = Math.min(H - (upright ? safe.t : 0), Math.floor(aw * 9 / 16)), cw = Math.round(ch * 16 / 9);   // always 16:9: the shape the autopilot was tested on
+    var left = Math.round(safe.l + (aw - cw) / 2), top = upright ? safe.t : Math.round((H - ch) / 2);
+    canvas.style.left = left + 'px'; canvas.style.top = top + 'px'; canvas.style.width = cw + 'px'; canvas.style.height = ch + 'px';
+    geo = { W: W, H: H, left: left, top: top, cw: cw, ch: ch };
+    $('turn').style.display = tall ? '' : 'none';              // (only a screen taller than wide has a use for it)
+    $('turn').classList.toggle('on', turned);
+    bar.style.maxWidth = (W - 12) + 'px';
+    placeBar(); placeTouch();
+    var unit = Math.round(Math.min(Math.sqrt(budget / 144), cw * (window.devicePixelRatio || 1) / 16));   // the picture is 16 by 9 units
+    unit = Math.max(36, Math.min(100, unit));
+    var pw = 16 * unit, ph = 9 * unit;
+    if (pw !== layoutW || ph !== layoutH) {
+      layoutW = pw; layoutH = ph; canvas.width = pw; canvas.height = ph; image = null;
+      if (x) x.rf_resize(pw, ph);
+    }
+    showBar();
+  }
+  function placeBar() {
+    var bw = bar.offsetWidth || 420;
+    bar.style.left = Math.max(6, Math.round((geo.W - bw) / 2)) + 'px';
+    bar.style.top = (upright ? geo.top + geo.ch + 14 : geo.top + geo.ch - bar.offsetHeight - 10) + 'px';
+  }
+  // The finger controls. Held sideways: the stick's half is the left of the screen, the buttons sit in the lower
+  // right corner, clear of the game's own bottom line. Held upright: both are under the picture.
+  function placeTouch() {
+    var W = geo.W, H = geo.H, pad = $('pad');
+    function at(id, cx, cy) { var e = $(id); e.style.left = Math.round(cx) + 'px'; e.style.top = Math.round(cy) + 'px'; }
+    if (upright) {
+      var base = geo.top + geo.ch, mid = base + Math.min(300, (H - base) * 0.5);
+      pad.style.left = '0px'; pad.style.top = (base + 8) + 'px'; pad.style.width = Math.round(W * 0.5) + 'px'; pad.style.height = (H - base - 8) + 'px';
+      stick.hx = W * 0.25; stick.hy = mid;
+      mid = Math.min(mid, H - safe.b - 60);
+      at('tBomb', W - safe.r - 64, mid + 44); at('tLaser', W - safe.r - 156, mid - 6); at('tBig', W - safe.r - 60, mid - 62); at('tEject', W - safe.r - 150, mid - 96); at('tPause', W - safe.r - 34, base + 34);
+    } else {
+      pad.style.left = '0px'; pad.style.top = Math.round(H * 0.16) + 'px'; pad.style.width = Math.round(W * 0.46) + 'px'; pad.style.height = Math.round(H * 0.84) + 'px';
+      var R = W - safe.r, B = H - safe.b;                 // (clear of the notch, the corners and the home bar)
+      stick.hx = Math.max(safe.l + 96, W * 0.11); stick.hy = B - 112;
+      at('tBomb', R - 64, B - 94); at('tLaser', R - 158, B - 80); at('tBig', R - 58, B - 184); at('tEject', R - 150, B - 172); at('tPause', R - 34, safe.t + 32);
+    }
+    if (stickId === null) { stick.ox = stick.x = stick.hx; stick.oy = stick.y = stick.hy; drawStick(); }
+  }
+  function drawStick() {
+    var r = $('ring'), k = $('knob');
+    r.style.left = Math.round(stick.ox) + 'px'; r.style.top = Math.round(stick.oy) + 'px';
+    k.style.left = Math.round(stick.x) + 'px'; k.style.top = Math.round(stick.y) + 'px';
+  }
+
+  // Which buttons the bar has depends on what the game is doing.
+  function controls() {
+    var playing = (state === 1 || state === 3) && !demo && !brief, watching = demo && state !== 0 && state !== 2;
+    var key = state + (demo ? 'd' : 'p') + (fingers ? 'f' : 'k') + (paused ? 'P' : '') + (brief ? 'B' : '') + (practice ? 'R' : '');
+    if (key === shownKey) return; shownKey = key;
+    function on(id, yes) { $(id).classList.toggle('off', !yes); }
+    var title = state === 0, okText = title ? 'START' : brief ? 'GO' : state === 2 ? 'RESUME' : state === 4 ? 'TRY AGAIN' : state === 5 ? (practice ? 'MENU' : 'NEXT LEVEL') : state === 6 ? 'MENU' : '';
+    on('up', title); on('down', title);
+    on('prev', title || watching); on('level', title || watching); on('next', title || watching);
+    on('ok', okText !== '' && !watching); $('ok').textContent = okText || 'OK';
+    on('cont', title && kept === 'play');                      // a game left at the menu, or put away: CONTINUE goes on with it
+    $('ok').classList.toggle('go', !(title && kept === 'play'));
+    on('pause', watching || (playing && !fingers)); on('speed', watching);
+    on('menu', !title && !playing && state !== 6 && !(brief && !demo));
+    on('keys', !fingers && (title || state === 2));
+    touchBox.classList.toggle('on', playing && fingers);
+    bar.classList.toggle('gone', playing && fingers);          // (a finger's game has its own buttons; the bar would be in the way)
+    if (!playing) dropTouch();
+    placeBar(); showBar();
+  }
+  function showBar() {
+    bar.classList.remove('away');
+    clearTimeout(barTimer);
+    var fades = !upright && !paused && (state === 1 || state === 3) && !brief;   // it goes away while a level runs; it stays at the menu and on every screen that waits
+    if (fades) barTimer = setTimeout(function () { bar.classList.add('away'); }, 4500);
+  }
+
+  // The game is kept in the browser every few seconds, and when the page is paused, hidden or left, so that a page
+  // loaded again goes on from the moment it had reached - a game being played as well as the demo.
+  // At the menu nothing is saved and nothing is thrown away: a game left there with MENU stays kept, and the menu
+  // offers CONTINUE for it (the Windows game keeps it in a file and does the same).
+  var SAVE = 'rustfall-save-2', KIND = 'rustfall-save-kind', sinceSave = 0;
+  var kept = keep(KIND) || '';               // what is kept: 'play' a game somebody was playing, 'demo' the demo, '' nothing
+  function setKept(k) { if (k !== kept) { kept = k; keep(KIND, k); shownKey = ''; controls(); } }
+  function forget() { keep(SAVE, ''); setKept(''); sinceSave = 0; }
+  function saveNow() {
+    if (!x) return;
+    sinceSave = 0;
+    if (state === 0) return;
+    if (practice) return;                    // a boss fought by itself (the menu's BOSSES) is practice: it is not kept, and the game that is kept stays
+    try {
+      var n = x.rf_save();
+      if (n <= 0 || n > 600000) { forget(); return; }
+      var b = new Uint8Array(mem.buffer, x.rf_save_bytes(), n), t = '';
+      for (var i = 0; i < n; i += 4096) t += String.fromCharCode.apply(null, b.subarray(i, Math.min(n, i + 4096)));
+      keep(SAVE, btoa(t)); setKept(demo ? 'demo' : 'play');
+    } catch (e) {}
+  }
+  function loadSaved(e) {                    // 1: the demo is back where it was left; 2: a game somebody was playing; 0: nothing
+    try {
+      var t = keep(SAVE); if (!t) return 0;
+      var raw = atob(t), p = e.rf_bytes(raw.length), b = new Uint8Array(e.memory.buffer, p, raw.length);
+      for (var i = 0; i < raw.length; i++) b[i] = raw.charCodeAt(i);
+      return e.rf_load();
+    } catch (err) { return 0; }
+  }
+  function show() {                          // the game's picture onto the canvas
+    var p = x.rf_rgba(), w = x.rf_width(), h = x.rf_height();
+    if (w !== canvas.width || h !== canvas.height) return;
+    if (!image || imagePtr !== p || image.data.buffer !== mem.buffer || image.data.byteLength === 0) {   // (the memory moves when it grows)
+      image = new ImageData(new Uint8ClampedArray(mem.buffer, p, w * h * 4), w, h); imagePtr = p;
+    }
+    ctx.putImageData(image, 0, 0);
+  }
+  function setPaused(on) {                   // the demo's PAUSE: the page stops asking for pictures (a game somebody plays is paused by the game itself, P)
+    paused = on; $('pause').textContent = paused ? 'PLAY' : 'PAUSE'; $('pause').classList.toggle('on', paused);
+    keep('rustfall-demo-paused', paused ? '1' : '0');
+    if (paused) saveNow();
+    shownKey = ''; controls();
+  }
+
+  function setLevel(n) {
+    if (n === level) return;
+    level = n; keep('rustfall-demo-level', String(n));
+    var tag = x.rf_level_tag();                 // the level's name on the screen: the letter of its land (A to F, in the order they are played) and its place there (A1 ... F10)
+    levelName = 'ABCDEF'.charAt(Math.floor(tag / 100)) + (tag % 100); levelBox.textContent = 'LEVEL ' + levelName;
+    var at = x.rf_level_order();                // no going round: at the first level there is nothing before, at the last nothing after
+    $('prev').classList.toggle('end', at <= 1); $('next').classList.toggle('end', at >= x.rf_levels());
+  }
+  function took(st) {                        // what rf_frame answered
+    var s = st & 15, d = (st & 16) !== 0, b = (st & 32) !== 0, pr = (st & 64) !== 0;   // (pr: the menu's BOSSES - a boss fought by itself)
+    if (s !== state || d !== demo || b !== brief || pr !== practice) { state = s; demo = d; brief = b; practice = pr; controls(); }
+    setLevel(x.rf_level());
+    if (state === 1 && !demo) {              // the super bomb's button with some aboard (none in the game now). The OUT button - the pilot's way out of
+      $('tBig').classList.toggle('on', x.rf_super() > 0);   // the cages of the old E10 - is never shown: E10 has the Scorpions, and nothing there asks for it
+    }
+  }
+
+  function frame(now) {
+    requestAnimationFrame(frame);
+    var dt = Math.min(0.034, Math.max(0.004, (now - last) / 1000)); last = now;
+    if (paused || !x) return;
+    var t0 = performance.now();
+    x.rf_keys(keyHeld | touchHeld, pressed); pressed = 0;
+    if (x.rf_drag && (dragAX || dragAY)) { x.rf_drag(dragAX, dragAY); } dragAX = dragAY = 0;
+    took(x.rf_frame(dt));
+    show();
+    if (speed === 1 || !demo) { cost += performance.now() - t0; costN++; }   // (the picture's size is tuned at normal speed only)
+    sinceSave += dt; if (sinceSave > 3) saveNow();
+    if (costN >= 120) {                                   // every two seconds: is the picture the right size for this device?
+      var ms = cost / costN; cost = 0; costN = 0;
+      var was = budget;
+      if (ms > 12.5) budget = Math.max(200000, budget * 0.72);
+      else if (ms < 6) budget = Math.min(1440000, budget * 1.2);
+      if (budget !== was) layout();
+    }
+  }
+
+  function startSound() {
+    if (!audio) {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return false;
+      audio = new AC();
+      var node = audio.createScriptProcessor(2048, 0, 1);
+      node.onaudioprocess = function (e) {
+        var out = e.outputBuffer.getChannelData(0);
+        if (!x || paused || !soundOn) { out.fill(0); return; }
+        var p = x.rf_audio(out.length, Math.round(audio.sampleRate));
+        var s = new Int16Array(mem.buffer, p, out.length);
+        for (var i = 0; i < out.length; i++) out[i] = s[i] / 32768;
+      };
+      node.connect(audio.destination);
+    }
+    if (audio.state !== 'running') audio.resume().catch(function () {});
+    return true;
+  }
+  function toggleSound() {
+    soundOn = !soundOn && startSound();
+    if (x) x.rf_mute(soundOn ? 0 : 1);
+    $('sound').textContent = soundOn ? 'SOUND ON' : 'SOUND OFF'; $('sound').classList.toggle('on', soundOn); showBar();
+  }
+  function setSpeed(s, game) {               // X1 to X5; the choice is kept for the next visit
+    speed = s >= 1 && s <= 5 ? s : 1;
+    $('speed').textContent = 'SPEED X' + speed; $('speed').classList.toggle('on', speed !== 1);
+    keep('rustfall-demo-x', String(speed));
+    if (game || x) (game || x).rf_speed(speed);
+  }
+  function press(bits) { pressed |= bits; if (paused) setPaused(false); showBar(); }
+
+  // ---- the bar ----
+  $('up').addEventListener('click', function () { press(P_UP); });
+  $('down').addEventListener('click', function () { press(P_DOWN); });
+  $('ok').addEventListener('click', function () { press(P_ENTER); });
+  function toMenu() { if (practice) { press(P_MENU); return; } if (demo) forget(); else saveNow(); press(P_MENU); }   // (somebody's game is kept for CONTINUE; the demo is not)
+  $('menu').addEventListener('click', toMenu);
+  $('cont').addEventListener('click', function () {            // the kept game, where it was left: it comes back paused
+    if (!x || state !== 0) return;
+    if (loadSaved(x) === 2) { if ((x.rf_state() & 15) === 1) pressed |= P_PAUSE; took(x.rf_state()); } else forget();
+    showBar();
+  });
+  $('prev').addEventListener('click', function () {
+    if (!x) return;
+    if (state === 0) press(P_LEFT); else if (demo && x.rf_level_order() > 1) { x.rf_step(-1); setPaused(false); forget(); }
+    showBar();
+  });
+  $('next').addEventListener('click', function () {
+    if (!x) return;
+    if (state === 0) press(P_RIGHT); else if (demo && x.rf_level_order() < x.rf_levels()) { x.rf_step(1); setPaused(false); forget(); }
+    showBar();
+  });
+  $('pause').addEventListener('click', function () { if (demo) setPaused(!paused); else press(P_PAUSE); showBar(); });
+  $('speed').addEventListener('click', function () { setSpeed(speed % 5 + 1); showBar(); });
+  $('sound').addEventListener('click', toggleSound);
+  $('turn').addEventListener('click', function () { sideways = !sideways; keep('rustfall-demo-turn', sideways ? '1' : '0'); layout(); });
+
+  // ---- the keyboard: the keys of the Windows game ----
+  var HOLD = { ArrowLeft: LEFT, KeyA: LEFT, ArrowRight: RIGHT, KeyD: RIGHT, ArrowUp: UP, KeyW: UP, ArrowDown: DOWN, KeyS: DOWN,
+               Space: BOMB, KeyF: LASER, KeyX: LASER, ControlLeft: LASER, ControlRight: LASER };
+  var TAP = { Enter: P_ENTER, NumpadEnter: P_ENTER, KeyP: P_PAUSE, Escape: P_PAUSE, KeyT: P_MENU, KeyB: P_BIG, KeyE: P_EJECT,
+              ArrowUp: P_UP, KeyW: P_UP, ArrowDown: P_DOWN, KeyS: P_DOWN, ArrowLeft: P_LEFT, KeyA: P_LEFT, ArrowRight: P_RIGHT, KeyD: P_RIGHT };
+  var down = {};
+  function heldNow() { var h = 0; for (var c in down) if (down[c] && HOLD[c]) h |= HOLD[c]; return h; }
+  window.addEventListener('keydown', function (e) {
+    if (e.altKey || e.metaKey) return;
+    var c = e.code;
+    if (!(c in HOLD) && !(c in TAP) && c !== 'KeyM') return;
+    e.preventDefault();
+    if (e.repeat) return;
+    if (c === 'KeyM') { toggleSound(); return; }
+    var watching = demo && state !== 0 && state !== 2;
+    if (watching && (c === 'KeyP' || c === 'Escape')) { setPaused(!paused); return; }   // the demo's pause is the page's
+    if (watching && (c === 'ArrowRight' || c === 'KeyD')) { setSpeed(Math.min(5, speed + 1)); return; }   // Right, Left: the demo faster, slower
+    if (watching && (c === 'ArrowLeft' || c === 'KeyA')) { setSpeed(Math.max(1, speed - 1)); return; }
+    if (c === 'KeyT') { if (state !== 0) toMenu(); return; }
+    down[c] = true; keyHeld = heldNow();
+    if (TAP[c]) press(TAP[c]);
+  });
+  window.addEventListener('keyup', function (e) { if (down[e.code]) { down[e.code] = false; keyHeld = heldNow(); } });
+  window.addEventListener('blur', function () { down = {}; keyHeld = 0; dropTouch(); });
+
+  // ---- the fingers ----
+  function sp(e) { return turned ? { x: e.clientY, y: window.innerWidth - e.clientX } : { x: e.clientX, y: e.clientY }; }   // a touch, in the stage's own frame
+  // STEERING BY DRAGGING, as on a trackpad: the thumb comes down anywhere on the pad, and wherever it slides the
+  // ship goes as far the same way, DRAG_GAIN times (in the picture as it is shown); lifting it leaves the ship
+  // where it is. The ring stands under the thumb. (rf_drag: in pixels of the game's picture.)
+  var DRAG_GAIN = 1.3, dragAX = 0, dragAY = 0, lastQ = null;
+  function stickTo(e) {
+    var evs = e.getCoalescedEvents ? e.getCoalescedEvents() : null; if (!evs || !evs.length) evs = [e];
+    for (var i = 0; i < evs.length; i++) {
+      var q = sp(evs[i]);
+      if (lastQ) { var k = geo.cw > 0 ? canvas.width / geo.cw * DRAG_GAIN : DRAG_GAIN; dragAX += (q.x - lastQ.x) * k; dragAY += (q.y - lastQ.y) * k; }
+      lastQ = q;
+    }
+    stick.ox = stick.x = lastQ.x; stick.oy = stick.y = lastQ.y;
+    drawStick();
+  }
+  function stickOff() { stickId = null; lastQ = null; touchHeld &= ~15; stick.ox = stick.x = stick.hx; stick.oy = stick.y = stick.hy; drawStick(); }
+  function dropTouch() { touchHeld = 0; if (stickId !== null) stickOff(); var b = document.querySelectorAll('.tb.down'); for (var i = 0; i < b.length; i++) b[i].classList.remove('down'); }
+  var pad = $('pad');
+  pad.addEventListener('pointerdown', function (e) {
+    fingers = fingers || e.pointerType === 'touch';
+    if (stickId !== null) return;
+    e.preventDefault(); stickId = e.pointerId; try { pad.setPointerCapture(e.pointerId); } catch (err) {}
+    lastQ = null; stickTo(e);
+  });
+  pad.addEventListener('pointermove', function (e) { if (e.pointerId === stickId) { e.preventDefault(); stickTo(e); } });
+  ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(function (n) { pad.addEventListener(n, function (e) { if (e.pointerId === stickId) stickOff(); }); });
+  function holdButton(id, bit) {             // down while a finger is on it
+    var el = $(id), who = null;
+    el.addEventListener('pointerdown', function (e) { e.preventDefault(); who = e.pointerId; try { el.setPointerCapture(e.pointerId); } catch (err) {} touchHeld |= bit; el.classList.add('down'); });
+    ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(function (n) { el.addEventListener(n, function (e) { if (e.pointerId === who) { who = null; touchHeld &= ~bit; el.classList.remove('down'); } }); });
+  }
+  function tapButton(id, bits) { $(id).addEventListener('pointerdown', function (e) { e.preventDefault(); pressed |= bits; }); }
+  holdButton('tBomb', BOMB); holdButton('tLaser', LASER);
+  tapButton('tBig', P_BIG); tapButton('tEject', P_EJECT); tapButton('tPause', P_PAUSE);
+  window.addEventListener('pointerdown', function (e) { if (e.pointerType === 'touch' && !fingers) { fingers = true; shownKey = ''; controls(); } }, true);
+  stage.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+  document.addEventListener('gesturestart', function (e) { e.preventDefault(); });
+
+  stage.addEventListener('pointerdown', showBar);
+  window.addEventListener('resize', layout);
+  window.addEventListener('orientationchange', function () { setTimeout(layout, 250); });
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) { saveNow(); if (state === 1 && !demo) pressed |= P_PAUSE; dropTouch(); down = {}; keyHeld = 0; }   // (a game put away comes back paused)
+    else last = performance.now();
+  });
+  window.addEventListener('pagehide', saveNow);
+
+  window.rustfallInfo = function () { return { state: state, demo: demo, level: level, name: levelName, held: keyHeld | touchHeld, fingers: fingers, paused: paused, kept: kept, brief: brief, practice: practice,
+    ship: x && x.rf_shipx ? [x.rf_shipx(), x.rf_shipy()] : null }; };   // (for the page's tests)
+
+  if (keep('rustfall-demo-turn') === '0') sideways = false;
+  var startAt = parseInt(keep('rustfall-demo-level') || '1', 10); if (!(startAt >= 1 && startAt <= 60)) startAt = 1;
+  layout();
+
+  function fail(why) { note.innerHTML = '<b>RUSTFALL</b>The game could not start in this browser<br>' + why; }
+
+  // What the game's C library asks of its host: nothing here (no files, no console).
+  var view = function () { return new DataView(mem.buffer); };
+  var wasi = {
+    environ_sizes_get: function (a, b) { view().setUint32(a, 0, true); view().setUint32(b, 0, true); return 0; },
+    environ_get: function () { return 0; }, fd_prestat_get: function () { return 8; }, fd_prestat_dir_name: function () { return 8; },
+    fd_close: function () { return 0; }, fd_fdstat_get: function () { return 8; }, fd_fdstat_set_flags: function () { return 0; },
+    fd_read: function () { return 8; }, fd_seek: function () { return 8; }, path_open: function () { return 44; },
+    path_unlink_file: function () { return 44; }, path_remove_directory: function () { return 44; }, path_rename: function () { return 44; },
+    fd_write: function (fd, iovs, n, out) { var t = 0; for (var i = 0; i < n; i++) t += view().getUint32(iovs + 8 * i + 4, true); view().setUint32(out, t, true); return 0; },
+    proc_exit: function (c) { throw new Error('the game stopped (' + c + ')'); }
+  };
+  try {
+    if (!window.WebAssembly || !window.RUSTFALL_WASM) throw new Error('WebAssembly is missing');
+    var raw = atob(window.RUSTFALL_WASM), bytes = new Uint8Array(raw.length);
+    for (var i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+    window.RUSTFALL_WASM = null;
+    // (anything else the library may ask for one day: answered "not here", so that the page still starts)
+    var host = typeof Proxy === 'function' ? new Proxy(wasi, { get: function (t, k) { return k in t ? t[k] : function () { return 52; }; } }) : wasi;
+    WebAssembly.instantiate(bytes, { wasi_snapshot_preview1: host }).then(function (r) {
+      var e = r.instance.exports; mem = e.memory;
+      e._initialize();
+      e.rf_init(layoutW, layoutH, startAt);
+      e.rf_mute(1);
+      setSpeed(parseInt(keep('rustfall-demo-x') || '1', 10), e);   // the speed chosen at an earlier visit
+      var back = kept === 'demo' ? loadSaved(e) : 0;        // the demo of an earlier visit goes on at the moment it had reached; somebody's game waits for CONTINUE on the menu
+      if (kept === 'demo' && back !== 1) { keep(SAVE, ''); kept = ''; keep(KIND, ''); }
+      x = e; note.style.display = 'none';
+      setLevel(x.rf_level());
+      took(x.rf_state()); shownKey = ''; controls();
+      if (back === 1 && keep('rustfall-demo-paused') === '1') {   // the demo was paused then: it waits, paused, on the same picture
+        paused = true; $('pause').textContent = 'PLAY'; $('pause').classList.add('on');
+        x.rf_draw(); show(); shownKey = ''; controls();
+      }
+      last = performance.now(); requestAnimationFrame(frame);
+    }).catch(function (err) { fail(String(err && err.message || err)); });
+  } catch (err) { fail(String(err && err.message || err)); }
+})();
+</script>
+<script>
+// The service worker (sw.js) keeps the files for the Home Screen app, so that it plays with no network. Only where the
+// page is the whole window on its own address (not inside a frame, as in Claude's viewer): there, nothing.
+(function () {
+  try {
+    if ('serviceWorker' in navigator && window.top === window && location.protocol === 'https:')
+      navigator.serviceWorker.register('sw.js').catch(function () {});
+  } catch (e) {}
+})();
+</script>
+</body>
+</html>
