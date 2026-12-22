@@ -124,7 +124,7 @@ html, body { height: 100%; margin: 0; background: var(--space); color: var(--ink
   var x = null, mem = null;                // the game's exports and its memory
   var paused = false, soundOn = false, sideways = true, level = 1, levelName = 'A1';
   var budget = 800000;                     // pixels drawn a frame; lowered if this device is slow, raised if it has time to spare
-  var cost = 0, costN = 0, last = 0, image = null, imagePtr = 0, barTimer = 0, layoutW = 0, layoutH = 0, upright = false, turned = false;
+  var cost = 0, costN = 0, last = 0, image = null, imagePtr = 0, barTimer = 0, layoutW = 0, layoutH = 0, safeL = 0, safeR = 0, upright = false, turned = false;
   var audio = null;
   var speed = 1;                             // the demo's speed: X1 (as the game is played) to X5
   // What the game is doing, as rf_frame says it: 0 the menu, 1 a level in play, 2 paused, 3 the ship going down,
@@ -147,7 +147,9 @@ html, body { height: 100%; margin: 0; background: var(--space); color: var(--ink
 
   function keep(key, value) { try { if (value === undefined) return localStorage.getItem(key); localStorage.setItem(key, value); } catch (e) { return null; } }
 
-  // The picture is always 16:9. A phone held upright: turned a quarter (hold the phone sideways),
+  // The picture is 16:9 - or, where that fills more of the screen, THE WIDE ONE, 13:6 (19.5 by 9: a phone held
+  // sideways): then it takes the whole screen, also what lies under the notch and the round corners (the game keeps
+  // its words clear of those: rf_safe). A phone held upright: turned a quarter (hold the phone sideways),
   // or, with TURN off, a strip across the top with the controls under it. The bar lies over the picture's lower
   // edge, or under the strip.
   function layout() {
@@ -161,19 +163,24 @@ html, body { height: 100%; margin: 0; background: var(--space); color: var(--ink
     var aw = W - safe.l - safe.r;                                                // (the width clear of the notch and the corners)
     var ch = Math.min(H - (upright ? safe.t : 0), Math.floor(aw * 9 / 16)), cw = Math.round(ch * 16 / 9);   // always 16:9: the shape the autopilot was tested on
     var left = Math.round(safe.l + (aw - cw) / 2), top = upright ? safe.t : Math.round((H - ch) / 2);
+    var wide = false, u13 = Math.floor(Math.min(W / 13, H / 6));   // the wide picture, 13 by 6, over the whole screen: where it is the larger
+    if (!upright && 78 * u13 * u13 > cw * ch) { wide = true; cw = 13 * u13; ch = 6 * u13; left = Math.round((W - cw) / 2); top = Math.round((H - ch) / 2); }
     canvas.style.left = left + 'px'; canvas.style.top = top + 'px'; canvas.style.width = cw + 'px'; canvas.style.height = ch + 'px';
     geo = { W: W, H: H, left: left, top: top, cw: cw, ch: ch };
     $('turn').style.display = tall ? '' : 'none';              // (only a screen taller than wide has a use for it)
     $('turn').classList.toggle('on', turned);
     bar.style.maxWidth = (W - 12) + 'px';
     placeBar(); placeTouch();
-    var unit = Math.round(Math.min(Math.sqrt(budget / 144), cw * (window.devicePixelRatio || 1) / 16));   // the picture is 16 by 9 units
-    unit = Math.max(36, Math.min(100, unit));
-    var pw = 16 * unit, ph = 9 * unit;
+    var across = wide ? 13 : 16, down = wide ? 6 : 9;          // the picture is 16 by 9 units, or 13 by 6
+    var unit = Math.round(Math.min(Math.sqrt(budget / (across * down)), cw * (window.devicePixelRatio || 1) / across));
+    unit = Math.max(wide ? 54 : 36, Math.min(wide ? 150 : 100, unit));
+    var pw = across * unit, ph = down * unit;
     if (pw !== layoutW || ph !== layoutH) {
       layoutW = pw; layoutH = ph; canvas.width = pw; canvas.height = ph; image = null;
       if (x) x.rf_resize(pw, ph);
     }
+    safeL = Math.round(Math.max(0, safe.l - left) * pw / cw); safeR = Math.round(Math.max(0, left + cw - (W - safe.r)) * pw / cw);   // what the notch and the corners hide of the picture, in its pixels
+    if (x && x.rf_safe) x.rf_safe(safeL, safeR);
     showBar();
   }
   function placeBar() {
@@ -474,7 +481,7 @@ html, body { height: 100%; margin: 0; background: var(--space); color: var(--ink
     WebAssembly.instantiate(bytes, { wasi_snapshot_preview1: host }).then(function (r) {
       var e = r.instance.exports; mem = e.memory;
       e._initialize();
-      e.rf_init(layoutW, layoutH, startAt);
+      e.rf_init(layoutW, layoutH, startAt); if (e.rf_safe) e.rf_safe(safeL, safeR);
       e.rf_mute(1);
       setSpeed(parseInt(keep('rustfall-demo-x') || '1', 10), e);   // the speed chosen at an earlier visit
       var back = kept === 'demo' ? loadSaved(e) : 0;        // the demo of an earlier visit goes on at the moment it had reached; somebody's game waits for CONTINUE on the menu
