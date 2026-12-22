@@ -179,7 +179,7 @@ html, body { height: 100%; margin: 0; background: var(--space); color: var(--ink
       layoutW = pw; layoutH = ph; canvas.width = pw; canvas.height = ph; image = null;
       if (x) x.rf_resize(pw, ph);
     }
-    safeL = Math.round(Math.max(0, safe.l - left) * pw / cw); safeR = Math.round(Math.max(0, left + cw - (W - safe.r)) * pw / cw);   // what the notch and the corners hide of the picture, in its pixels
+    safeL = 0; safeR = 0;   // (the messages at the top and the bar at the bottom begin at the picture's very edge, also on a phone with a notch or round corners: they are not moved in any more)
     if (x && x.rf_safe) x.rf_safe(safeL, safeR);
     showBar();
   }
