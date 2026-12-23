@@ -203,9 +203,11 @@ html, body { height: 100%; margin: 0; background: var(--space); color: var(--ink
       pad.style.left = '0px'; pad.style.top = Math.round(H * 0.16) + 'px'; pad.style.width = Math.round(W * 0.46) + 'px'; pad.style.height = Math.round(H * 0.84) + 'px';
       // THE SAME PLACES WHICHEVER WAY THE PHONE IS TURNED: both sides keep clear by the larger of the two margins (the
       // notch is at the left one way and at the right the other - the stick and the buttons do not move with it)
-      var side = Math.max(safe.l, safe.r);
-      var R = W - side, B = H - safe.b;                   // (clear of the notch, the corners and the home bar)
-      stick.hx = Math.max(side + 96, W * 0.11); stick.hy = B - 112;
+      // (FURTHER OUT THAN THEY WERE: the stick more to the left, the buttons more to the right - a third of that margin
+      // is kept, no more)
+      var side = Math.max(safe.l, safe.r) * 0.3;
+      var R = W - side, B = H - safe.b;                   // (clear of the corners and the home bar)
+      stick.hx = Math.max(side + 70, W * 0.075); stick.hy = B - 112;
       at('tBomb', R - 64, B - 94); at('tLaser', R - 158, B - 80); at('tBig', R - 58, B - 184); at('tEject', R - 150, B - 172); at('tPause', R - 34, safe.t + 32);
     }
     if (stickId === null) { stick.ox = stick.x = stick.hx; stick.oy = stick.y = stick.hy; drawStick(); }
