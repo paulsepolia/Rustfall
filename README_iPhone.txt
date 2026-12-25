@@ -16,6 +16,10 @@ These files are the whole game (put them all together, in one folder, as they ar
 2. ON THE iPHONE: open that address in Safari, tap Share (the square with the arrow), "Add to Home Screen", Add.
 3. Start Rustfall from its icon: it fills the screen. Hold the phone sideways.
 
-A new version: upload the new files over the old ones (the same names). The app takes the new version the next
-time it is opened with a network.
+A new version: upload the new files over the old ones (the same names) - ALL OF THEM TOGETHER: the page
+(index.html), the game (rustfall-wasm.js) and sw.js belong to one another. The app takes the new version the next
+time it is opened with a network, or comes back to the front while the demo runs or the menu is up. It asks the
+server every time whether a file has changed, so a new page does not come with an old copy of the game; and should
+an old copy of the game come all the same, the page still gives every speed of the demo, X0.5 too, and fetches the
+game afresh.
 The Home Screen app keeps its own saved game and best score, apart from Safari's and Claude's.

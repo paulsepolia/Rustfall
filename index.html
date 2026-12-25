@@ -127,6 +127,14 @@ html, body { height: 100%; margin: 0; background: var(--space); color: var(--ink
   var cost = 0, costN = 0, last = 0, image = null, imagePtr = 0, barTimer = 0, layoutW = 0, layoutH = 0, safeL = 0, safeR = 0, upright = false, turned = false;
   var audio = null;
   var speed = 1;                             // the demo's speed: 0 is X0.5 (half speed), X1 (as the game is played) to X5
+  // THIS PAGE AND THE GAME'S FILE (rustfall-wasm.js) BELONG TOGETHER: PAGE is this page's version, and the game's file
+  // says its own (rf_web_version). A browser can hand a new page an OLD copy of the game's file that it kept - one that
+  // knows no X0.5 and would run the demo at X1 under a button that says X0.5. So: (1) with an older game file the page
+  // makes the half speed itself (oldGame: it hands the game half the time), so that X0.5 is X0.5 whatever file came;
+  // (2) it asks once for the file afresh and loads itself again; (3) when the page comes back to the front it looks
+  // whether a newer page has been published, and loads that - while the demo runs or the menu is up, never in a game.
+  // (Change the page and web/main_web.cpp together: raise PAGE here and WEB_VERSION there.)
+  var PAGE = 2, oldGame = false;
   // What the game is doing, as rf_frame says it: 0 the menu, 1 a level in play, 2 paused, 3 the ship going down,
   // 4 lost, 5 level clear, 6 won; demo: the autopilot is flying, nobody plays.
   var state = 0, demo = false, brief = false, practice = false, shownKey = '';   // brief: a chapter's story is on the screen and waits for GO
@@ -313,7 +321,7 @@ html, body { height: 100%; margin: 0; background: var(--space); color: var(--ink
     var t0 = performance.now();
     x.rf_keys(keyHeld | touchHeld, pressed); pressed = 0;
     if (x.rf_drag && (dragAX || dragAY)) { x.rf_drag(dragAX, dragAY); } dragAX = dragAY = 0;
-    took(x.rf_frame(dt));
+    took(x.rf_frame(oldGame && speed === 0 && demo ? dt * 0.5 : dt));   // (X0.5 with an older game file: half the time has passed, so it takes a step every second picture)
     show();
     if (speed === 1 || !demo) { cost += performance.now() - t0; costN++; }   // (the picture's size is tuned at normal speed only)
     sinceSave += dt; if (sinceSave > 3) saveNow();
@@ -353,7 +361,7 @@ html, body { height: 100%; margin: 0; background: var(--space); color: var(--ink
     speed = s >= 0 && s <= 5 ? s : 1;
     $('speed').textContent = 'SPEED X' + (speed === 0 ? '0.5' : speed); $('speed').classList.toggle('on', speed !== 1);
     keep('rustfall-demo-speed', String(speed));
-    if (game || x) (game || x).rf_speed(speed);
+    if (game || x) (game || x).rf_speed(oldGame && speed === 0 ? 1 : speed);   // (an older game file is told X1, and the page halves its time: frame)
   }
   function press(bits) { pressed |= bits; if (paused) setPaused(false); showBar(); }
 
@@ -452,8 +460,28 @@ html, body { height: 100%; margin: 0; background: var(--space); color: var(--ink
   window.addEventListener('orientationchange', function () { setTimeout(layout, 250); });
   document.addEventListener('visibilitychange', function () {
     if (document.hidden) { saveNow(); if (state === 1 && !demo) pressed |= P_PAUSE; dropTouch(); down = {}; keyHeld = 0; }   // (a game put away comes back paused)
-    else last = performance.now();
+    else { last = performance.now(); newerPage(); }
   });
+  // Once for each reason (kept for as long as the page's tab or app lives): fetch a file past whatever copy the browser
+  // kept, then load the page again. Nothing happens where that cannot be noted or fetched.
+  function fresh(note, value, file) {
+    try {
+      if (sessionStorage.getItem(note) === value) return;
+      sessionStorage.setItem(note, value);
+      fetch(file, { cache: 'reload' }).then(function (r) { if (r && r.ok) { saveNow(); location.reload(); } }).catch(function () {});
+    } catch (e) {}
+  }
+  // The page is in front again (an app left open on the phone comes back as it was, days later): has a newer page been
+  // published? Then it is loaded - the demo goes on where it was. Not while somebody plays.
+  function newerPage() {
+    try {
+      if (!x || !(demo || state === 0) || !window.fetch) return;
+      fetch(location.href.split('#')[0].split('?')[0] + '?fresh=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r && r.ok ? r.text() : ''; }).then(function (text) {
+        var m = /var PAGE = (\d+)/.exec(text || '');
+        if (m && +m[1] > PAGE && (demo || state === 0)) fresh('rustfall-newer', m[1], 'rustfall-wasm.js');
+      }).catch(function () {});
+    } catch (e) {}
+  }
   window.addEventListener('pagehide', saveNow);
 
   window.rustfallInfo = function () { return { state: state, demo: demo, level: level, name: levelName, held: keyHeld | touchHeld, fingers: fingers, paused: paused, kept: kept, brief: brief, practice: practice,
@@ -488,6 +516,8 @@ html, body { height: 100%; margin: 0; background: var(--space); color: var(--ink
       e._initialize();
       e.rf_init(layoutW, layoutH, startAt); if (e.rf_safe) e.rf_safe(safeL, safeR);
       e.rf_mute(1);
+      oldGame = !e.rf_web_version || e.rf_web_version() < PAGE;
+      if (oldGame) fresh('rustfall-heal', String(PAGE), 'rustfall-wasm.js');   // an old copy of the game's file: ask for it afresh, once, and start again
       var spd = keep('rustfall-demo-speed');   // the speed chosen at an earlier visit; without one, the speed the game says the demo starts at: X0.5
       setSpeed(spd === null || spd === undefined || spd === '' ? (e.rf_start_speed ? e.rf_start_speed() : 0) : parseInt(spd, 10), e);
       var back = kept === 'demo' ? loadSaved(e) : 0;        // the demo of an earlier visit goes on at the moment it had reached; somebody's game waits for CONTINUE on the menu
