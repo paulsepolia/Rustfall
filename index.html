@@ -106,7 +106,7 @@ html, body { height: 100%; margin: 0; background: var(--space); color: var(--ink
     <button id="cont" type="button" class="go off">CONTINUE</button>
     <button id="ok" type="button" class="go">START</button>
     <button id="pause" type="button">PAUSE</button>
-    <button id="speed" type="button" aria-label="Demo speed">SPEED X1</button>
+    <button id="speed" type="button" aria-label="Demo speed">SPEED X0.5</button>
     <button id="menu" type="button">MENU</button>
     <button id="sound" type="button">SOUND OFF</button>
     <button id="turn" type="button">TURN</button>
@@ -126,7 +126,7 @@ html, body { height: 100%; margin: 0; background: var(--space); color: var(--ink
   var budget = 800000;                     // pixels drawn a frame; lowered if this device is slow, raised if it has time to spare
   var cost = 0, costN = 0, last = 0, image = null, imagePtr = 0, barTimer = 0, layoutW = 0, layoutH = 0, safeL = 0, safeR = 0, upright = false, turned = false;
   var audio = null;
-  var speed = 1;                             // the demo's speed: X1 (as the game is played) to X5
+  var speed = 1;                             // the demo's speed: 0 is X0.5 (half speed), X1 (as the game is played) to X5
   // What the game is doing, as rf_frame says it: 0 the menu, 1 a level in play, 2 paused, 3 the ship going down,
   // 4 lost, 5 level clear, 6 won; demo: the autopilot is flying, nobody plays.
   var state = 0, demo = false, brief = false, practice = false, shownKey = '';   // brief: a chapter's story is on the screen and waits for GO
@@ -349,10 +349,10 @@ html, body { height: 100%; margin: 0; background: var(--space); color: var(--ink
     if (x) x.rf_mute(soundOn ? 0 : 1);
     $('sound').textContent = soundOn ? 'SOUND ON' : 'SOUND OFF'; $('sound').classList.toggle('on', soundOn); showBar();
   }
-  function setSpeed(s, game) {               // X1 to X5; the choice is kept for the next visit
-    speed = s >= 1 && s <= 5 ? s : 1;
-    $('speed').textContent = 'SPEED X' + speed; $('speed').classList.toggle('on', speed !== 1);
-    keep('rustfall-demo-x', String(speed));
+  function setSpeed(s, game) {               // 0 is X0.5 (half speed), 1 to 5 are X1 to X5; the choice is kept for the next visit
+    speed = s >= 0 && s <= 5 ? s : 1;
+    $('speed').textContent = 'SPEED X' + (speed === 0 ? '0.5' : speed); $('speed').classList.toggle('on', speed !== 1);
+    keep('rustfall-demo-speed', String(speed));
     if (game || x) (game || x).rf_speed(speed);
   }
   function press(bits) { pressed |= bits; if (paused) setPaused(false); showBar(); }
@@ -379,7 +379,7 @@ html, body { height: 100%; margin: 0; background: var(--space); color: var(--ink
     showBar();
   });
   $('pause').addEventListener('click', function () { if (demo) setPaused(!paused); else press(P_PAUSE); showBar(); });
-  $('speed').addEventListener('click', function () { setSpeed(speed % 5 + 1); showBar(); });
+  $('speed').addEventListener('click', function () { setSpeed(speed >= 5 ? 0 : speed + 1); showBar(); });   // X0.5, X1 ... X5, and round again
   $('sound').addEventListener('click', toggleSound);
   $('turn').addEventListener('click', function () { sideways = !sideways; keep('rustfall-demo-turn', sideways ? '1' : '0'); layout(); });
 
@@ -400,7 +400,7 @@ html, body { height: 100%; margin: 0; background: var(--space); color: var(--ink
     var watching = demo && state !== 0 && state !== 2;
     if (watching && (c === 'KeyP' || c === 'Escape')) { setPaused(!paused); return; }   // the demo's pause is the page's
     if (watching && (c === 'ArrowRight' || c === 'KeyD')) { setSpeed(Math.min(5, speed + 1)); return; }   // Right, Left: the demo faster, slower
-    if (watching && (c === 'ArrowLeft' || c === 'KeyA')) { setSpeed(Math.max(1, speed - 1)); return; }
+    if (watching && (c === 'ArrowLeft' || c === 'KeyA')) { setSpeed(Math.max(0, speed - 1)); return; }
     if (c === 'KeyT') { if (state !== 0) toMenu(); return; }
     down[c] = true; keyHeld = heldNow();
     if (TAP[c]) press(TAP[c]);
@@ -488,7 +488,8 @@ html, body { height: 100%; margin: 0; background: var(--space); color: var(--ink
       e._initialize();
       e.rf_init(layoutW, layoutH, startAt); if (e.rf_safe) e.rf_safe(safeL, safeR);
       e.rf_mute(1);
-      setSpeed(parseInt(keep('rustfall-demo-x') || '1', 10), e);   // the speed chosen at an earlier visit
+      var spd = keep('rustfall-demo-speed');   // the speed chosen at an earlier visit; without one, the speed the game says the demo starts at: X0.5
+      setSpeed(spd === null || spd === undefined || spd === '' ? (e.rf_start_speed ? e.rf_start_speed() : 0) : parseInt(spd, 10), e);
       var back = kept === 'demo' ? loadSaved(e) : 0;        // the demo of an earlier visit goes on at the moment it had reached; somebody's game waits for CONTINUE on the menu
       if (kept === 'demo' && back !== 1) { keep(SAVE, ''); kept = ''; keep(KIND, ''); }
       x = e; note.style.display = 'none';
