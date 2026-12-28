@@ -134,7 +134,7 @@ html, body { height: 100%; margin: 0; background: var(--space); color: var(--ink
   // (2) it asks once for the file afresh and loads itself again; (3) when the page comes back to the front it looks
   // whether a newer page has been published, and loads that - while the demo runs or the menu is up, never in a game.
   // (Change the page and web/main_web.cpp together: raise PAGE here and WEB_VERSION there.)
-  var PAGE = 2, oldGame = false;
+  var PAGE = 3, oldGame = false;
   // What the game is doing, as rf_frame says it: 0 the menu, 1 a level in play, 2 paused, 3 the ship going down,
   // 4 lost, 5 level clear, 6 won; demo: the autopilot is flying, nobody plays.
   var state = 0, demo = false, brief = false, practice = false, shownKey = '';   // brief: a chapter's story is on the screen and waits for GO
@@ -421,8 +421,9 @@ html, body { height: 100%; margin: 0; background: var(--space); color: var(--ink
   // STEERING BY DRAGGING, as on a trackpad: the thumb comes down anywhere on the pad, and wherever it slides the
   // ship goes as far the same way, DRAG_GAIN times (in the picture as it is shown); lifting it leaves the ship
   // where it is. The ring stands under the thumb. (rf_drag: in pixels of the game's picture.)
-  var DRAG_GAIN = 1.3, dragAX = 0, dragAY = 0, lastQ = null;
+  var DRAG_GAIN = 1.3, dragAX = 0, dragAY = 0, lastQ = null, stickSeen = 0, padWaits = null;
   function stickTo(e) {
+    stickSeen = performance.now();
     var evs = e.getCoalescedEvents ? e.getCoalescedEvents() : null; if (!evs || !evs.length) evs = [e];
     for (var i = 0; i < evs.length; i++) {
       var q = sp(evs[i]);
@@ -435,14 +436,36 @@ html, body { height: 100%; margin: 0; background: var(--space); color: var(--ink
   function stickOff() { stickId = null; lastQ = null; touchHeld &= ~15; stick.ox = stick.x = stick.hx; stick.oy = stick.y = stick.hy; drawStick(); }
   function dropTouch() { touchHeld = 0; if (stickId !== null) stickOff(); var b = document.querySelectorAll('.tb.down'); for (var i = 0; i < b.length; i++) b[i].classList.remove('down'); }
   var pad = $('pad');
+  function stickOn(e) { stickId = e.pointerId; try { pad.setPointerCapture(e.pointerId); } catch (err) {} lastQ = null; stickTo(e); }
   pad.addEventListener('pointerdown', function (e) {
     fingers = fingers || e.pointerType === 'touch';
-    if (stickId !== null) return;
-    e.preventDefault(); stickId = e.pointerId; try { pad.setPointerCapture(e.pointerId); } catch (err) {}
-    lastQ = null; stickTo(e);
+    e.preventDefault();
+    if (stickId !== null) { padWaits = { pointerId: e.pointerId, clientX: e.clientX, clientY: e.clientY }; return; }   // (a second finger on the pad - or the first one's end never came: fingersNow)
+    stickOn(e);
   });
   pad.addEventListener('pointermove', function (e) { if (e.pointerId === stickId) { e.preventDefault(); stickTo(e); } });
   ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(function (n) { pad.addEventListener(n, function (e) { if (e.pointerId === stickId) stickOff(); }); });
+  // A FINGER THAT IS GONE LETS GO. On an iPhone the end of a touch does not always reach the page (no pointerup and no
+  // pointercancel - a thumb that slides off the screen's edge or into the system's own swipes can end so). The stick
+  // then went on belonging to a finger that was no longer there: its ring stayed where that thumb had last been, in
+  // the middle of the screen or wherever, and NO NEW TOUCH COULD STEER until the game was paused and resumed. So the
+  // page asks the phone itself, at every touch that begins or ends, which fingers are down (the touch events' own
+  // list): the stick's finger is one that lies where the stick last saw it; if none does - and the stick has heard
+  // nothing of it for a moment - the stick lets go and goes home, and a touch that has just come down on the pad
+  // takes it. With no finger down at all, nothing is held.
+  function fingersNow(e) {
+    var t = e.touches; if (!t) return;
+    if (stickId !== null && lastQ && performance.now() - stickSeen > 120) {
+      var fresh = {}, c = e.type === 'touchstart' ? e.changedTouches : [], there = false, i;
+      for (i = 0; i < c.length; i++) fresh[c[i].identifier] = true;                    // (the touches that have just begun are not it)
+      for (i = 0; i < t.length; i++) if (!fresh[t[i].identifier]) { var q = sp(t[i]); if (Math.abs(q.x - lastQ.x) < 48 && Math.abs(q.y - lastQ.y) < 48) there = true; }
+      if (!there) stickOff();
+    }
+    if (!t.length) dropTouch();
+    if (e.type === 'touchstart' && stickId === null && padWaits) stickOn(padWaits);
+    if (e.type === 'touchstart' || !t.length) padWaits = null;
+  }
+  ['touchstart', 'touchend', 'touchcancel'].forEach(function (n) { document.addEventListener(n, fingersNow, { capture: true, passive: true }); });
   function holdButton(id, bit) {             // down while a finger is on it
     var el = $(id), who = null;
     el.addEventListener('pointerdown', function (e) { e.preventDefault(); who = e.pointerId; try { el.setPointerCapture(e.pointerId); } catch (err) {} touchHeld |= bit; el.classList.add('down'); });
